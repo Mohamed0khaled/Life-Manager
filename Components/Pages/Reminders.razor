@@ -1,0 +1,148 @@
+@page "/reminders"
+@implements IDisposable
+@inject ReminderService ReminderSvc
+@inject ReminderNotifier Notifier
+
+<PageTitle>Reminders</PageTitle>
+
+<h1>Reminders</h1>
+
+<div class="card form">
+    <input class="grow" placeholder="What do you need to remember?" maxlength="200"
+           @bind="_title" @bind:event="oninput" @onkeydown="OnKey" />
+    <input type="datetime-local" @bind="_due" />
+    <label class="inline">
+        Repeat
+        <select @bind="_repeat">
+            @foreach (var v in Enum.GetValues<RepeatKind>())
+            {
+                <option value="@v">@v</option>
+            }
+        </select>
+    </label>
+    <label class="inline">
+        Priority
+        <select @bind="_priority">
+            @foreach (var v in Enum.GetValues<Priority>())
+            {
+                <option value="@v">@v</option>
+            }
+        </select>
+    </label>
+    <input class="grow full" placeholder="Notes (optional)" @bind="_notes" />
+    <button class="primary" @onclick="Add" disabled="@string.IsNullOrWhiteSpace(_title)">Add reminder</button>
+</div>
+
+@if (_items is null)
+{
+    <p>Loading…</p>
+}
+else
+{
+    var now = DateTime.Now;
+    var overdue = _items.Where(r => !r.IsCompleted && r.DueAt < now).ToList();
+    var upcoming = _items.Where(r => !r.IsCompleted && r.DueAt >= now).ToList();
+    var done = _items.Where(r => r.IsCompleted).OrderByDescending(r => r.CompletedAt).Take(10).ToList();
+
+    @if (overdue.Count > 0)
+    {
+        <h2 class="danger">Overdue</h2>
+        <div class="card">
+            @foreach (var r in overdue) { @Item(r, true) }
+        </div>
+    }
+
+    <h2>Upcoming</h2>
+    <div class="card">
+        @if (upcoming.Count == 0)
+        {
+            <p class="muted">Nothing scheduled.</p>
+        }
+        @foreach (var r in upcoming) { @Item(r, false) }
+    </div>
+
+    @if (done.Count > 0)
+    {
+        <h2>Recently completed</h2>
+        <div class="card faded">
+            @foreach (var r in done)
+            {
+                <div class="row">
+                    <button class="check done" @onclick="() => Reopen(r.Id)" title="Reopen">✓</button>
+                    <div class="grow"><s>@r.Title</s></div>
+                    <button class="ghost" @onclick="() => Delete(r.Id)">Delete</button>
+                </div>
+            }
+        </div>
+    }
+}
+
+@code {
+    private List<Reminder>? _items;
+    private string _title = "";
+    private string _notes = "";
+    private DateTime _due = DefaultDue();
+    private RepeatKind _repeat = RepeatKind.None;
+    private Priority _priority = Priority.Normal;
+
+    private RenderFragment Item(Reminder r, bool isOverdue) => @<div class="row">
+        <button class="check" @onclick="() => Complete(r.Id)" aria-label="Complete @r.Title"></button>
+        <div class="grow">
+            <div>
+                @r.Title
+                @if (r.Priority == Priority.High) { <span class="badge high">High</span> }
+                @if (r.Priority == Priority.Low) { <span class="badge">Low</span> }
+                @if (r.Repeat != RepeatKind.None) { <span class="badge">🔁 @r.Repeat</span> }
+            </div>
+            <div class="small @(isOverdue ? "danger" : "muted")">@r.DueAt.ToString("ddd, MMM d · h:mm tt")</div>
+            @if (!string.IsNullOrWhiteSpace(r.Notes))
+            {
+                <div class="small muted">@r.Notes</div>
+            }
+        </div>
+        <button class="ghost" @onclick="() => Delete(r.Id)">Delete</button>
+    </div>;
+
+    private static DateTime DefaultDue()
+    {
+        var n = DateTime.Now;
+        return new DateTime(n.Year, n.Month, n.Day, n.Hour, 0, 0).AddHours(1);
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        Notifier.ReminderDue += OnDue;
+        await Load();
+    }
+
+    private async Task Load() => _items = await ReminderSvc.GetAllAsync();
+
+    private void OnDue(Reminder reminder) => _ = InvokeAsync(async () =>
+    {
+        await Load();
+        StateHasChanged();
+    });
+
+    private async Task Add()
+    {
+        if (string.IsNullOrWhiteSpace(_title)) return;
+        await ReminderSvc.AddAsync(_title, _notes, _due, _repeat, _priority);
+        _title = "";
+        _notes = "";
+        _due = DefaultDue();
+        _repeat = RepeatKind.None;
+        _priority = Priority.Normal;
+        await Load();
+    }
+
+    private async Task OnKey(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter") await Add();
+    }
+
+    private async Task Complete(int id) { await ReminderSvc.CompleteAsync(id); await Load(); }
+    private async Task Reopen(int id) { await ReminderSvc.ReopenAsync(id); await Load(); }
+    private async Task Delete(int id) { await ReminderSvc.DeleteAsync(id); await Load(); }
+
+    public void Dispose() => Notifier.ReminderDue -= OnDue;
+}

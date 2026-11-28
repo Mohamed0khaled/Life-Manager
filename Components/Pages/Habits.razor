@@ -1,0 +1,108 @@
+@page "/habits"
+@inject HabitService HabitSvc
+
+<PageTitle>Habits</PageTitle>
+
+<h1>Habits</h1>
+
+<div class="card form">
+    <input class="grow" placeholder="New habit, e.g. Read 20 pages" maxlength="100"
+           @bind="_name" @bind:event="oninput" @onkeydown="OnKey" />
+    <input class="icon" maxlength="4" title="Emoji icon" @bind="_icon" />
+    <label class="inline">
+        Days/week
+        <select @bind="_target">
+            @for (var i = 1; i <= 7; i++)
+            {
+                <option value="@i">@i</option>
+            }
+        </select>
+    </label>
+    <button class="primary" @onclick="Add" disabled="@string.IsNullOrWhiteSpace(_name)">Add habit</button>
+</div>
+
+@if (_habits is null)
+{
+    <p>Loading…</p>
+}
+else if (_habits.Count == 0)
+{
+    <p class="muted">No habits yet. Add one above to start building a streak.</p>
+}
+else
+{
+    @foreach (var h in _habits)
+    {
+        <section class="card habit">
+            <div class="row">
+                <div class="grow">
+                    <h3>@h.Habit.Icon @h.Habit.Name</h3>
+                    <div class="muted small">
+                        🔥 @h.CurrentStreak day streak · best @h.BestStreak · @h.WeekCount/@h.Habit.TargetDaysPerWeek this week
+                    </div>
+                </div>
+                @if (_confirmDeleteId == h.Habit.Id)
+                {
+                    <button class="danger-btn" @onclick="() => Delete(h.Habit.Id)">Confirm delete</button>
+                    <button class="ghost" @onclick="() => _confirmDeleteId = null">Cancel</button>
+                }
+                else
+                {
+                    <button class="ghost" @onclick="() => _confirmDeleteId = h.Habit.Id">Delete</button>
+                }
+            </div>
+
+            <progress max="@h.Habit.TargetDaysPerWeek" value="@Math.Min(h.WeekCount, h.Habit.TargetDaysPerWeek)"></progress>
+
+            <div class="days">
+                @foreach (var d in h.Last7)
+                {
+                    <button class="day @(d.Done ? "done" : "")"
+                            title="@d.Date.ToString("dddd, MMM d")"
+                            @onclick="() => Toggle(h.Habit.Id, d.Date)">
+                        <span class="small">@d.Date.ToString("ddd")</span>
+                        <span>@(d.Done ? "✓" : d.Date.Day.ToString())</span>
+                    </button>
+                }
+            </div>
+        </section>
+    }
+}
+
+@code {
+    private List<HabitView>? _habits;
+    private string _name = "";
+    private string _icon = "✅";
+    private int _target = 7;
+    private int? _confirmDeleteId;
+
+    protected override async Task OnInitializedAsync() => await Load();
+
+    private async Task Load() => _habits = await HabitSvc.GetViewsAsync();
+
+    private async Task Add()
+    {
+        if (string.IsNullOrWhiteSpace(_name)) return;
+        await HabitSvc.AddAsync(_name, null, _icon, _target);
+        _name = "";
+        await Load();
+    }
+
+    private async Task OnKey(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter") await Add();
+    }
+
+    private async Task Toggle(int habitId, DateOnly date)
+    {
+        await HabitSvc.ToggleAsync(habitId, date);
+        await Load();
+    }
+
+    private async Task Delete(int id)
+    {
+        await HabitSvc.DeleteAsync(id);
+        _confirmDeleteId = null;
+        await Load();
+    }
+}

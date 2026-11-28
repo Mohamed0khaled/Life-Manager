@@ -1,0 +1,17 @@
+@inject IJSRuntime JS
+
+<nav class="nav">
+    <h2 class="brand">🌱 Life Manager</h2>
+    <NavLink href="" Match="NavLinkMatch.All">📊 Dashboard</NavLink>
+    <NavLink href="habits">✅ Habits</NavLink>
+    <NavLink href="reminders">⏰ Reminders</NavLink>
+    <button class="link" @onclick="EnableNotifications">🔔 Enable notifications</button>
+</nav>
+
+@code {
+    private async Task EnableNotifications()
+    {
+        try { await JS.InvokeVoidAsync("lifeRequestNotify"); }
+        catch (JSException) { }
+    }
+}

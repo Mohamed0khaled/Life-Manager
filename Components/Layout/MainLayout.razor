@@ -1,0 +1,54 @@
+@inherits LayoutComponentBase
+@implements IDisposable
+@inject ReminderNotifier Notifier
+@inject IJSRuntime JS
+
+<div class="shell">
+    <NavMenu />
+    <main>
+        @Body
+    </main>
+</div>
+
+<div class="toasts" aria-live="polite">
+    @foreach (var t in _toasts)
+    {
+        <div class="toast" @key="t.Id">
+            <div>
+                <strong>⏰ @t.Title</strong>
+                @if (!string.IsNullOrWhiteSpace(t.Notes))
+                {
+                    <div class="muted">@t.Notes</div>
+                }
+            </div>
+            <button class="ghost" @onclick="() => Dismiss(t)">Dismiss</button>
+        </div>
+    }
+</div>
+
+@code {
+    private sealed record Toast(Guid Id, string Title, string? Notes);
+
+    private readonly List<Toast> _toasts = new();
+
+    protected override void OnInitialized() => Notifier.ReminderDue += OnDue;
+
+    private void OnDue(Reminder reminder)
+    {
+        _ = InvokeAsync(async () =>
+        {
+            _toasts.Add(new Toast(Guid.NewGuid(), reminder.Title, reminder.Notes));
+            StateHasChanged();
+            try
+            {
+                await JS.InvokeVoidAsync("lifeNotify", reminder.Title, reminder.Notes ?? "This reminder is due now.");
+            }
+            catch (JSException) { }
+            catch (InvalidOperationException) { }
+        });
+    }
+
+    private void Dismiss(Toast toast) => _toasts.Remove(toast);
+
+    public void Dispose() => Notifier.ReminderDue -= OnDue;
+}

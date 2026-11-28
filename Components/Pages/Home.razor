@@ -1,0 +1,122 @@
+@page "/"
+@implements IDisposable
+@inject HabitService Habits
+@inject ReminderService Reminders
+@inject ReminderNotifier Notifier
+
+<PageTitle>Dashboard</PageTitle>
+
+<h1>Today</h1>
+<p class="muted">@DateTime.Now.ToString("dddd, MMMM d, yyyy")</p>
+
+@if (_habits is null || _reminders is null)
+{
+    <p>Loading…</p>
+}
+else
+{
+    <div class="stats">
+        <div class="card stat">
+            <span class="big">@(_habits.Count(h => h.DoneToday))/@(_habits.Count)</span>
+            <span class="muted">habits done today</span>
+        </div>
+        <div class="card stat">
+            <span class="big">@(_habits.Select(h => h.CurrentStreak).DefaultIfEmpty(0).Max())</span>
+            <span class="muted">longest current streak</span>
+        </div>
+        <div class="card stat">
+            <span class="big @(OverdueCount > 0 ? "danger" : "")">@OverdueCount</span>
+            <span class="muted">overdue reminders</span>
+        </div>
+    </div>
+
+    <div class="grid2">
+        <section class="card">
+            <h2>Habits</h2>
+            @if (_habits.Count == 0)
+            {
+                <p class="muted">No habits yet. <a href="habits">Add your first one.</a></p>
+            }
+            @foreach (var h in _habits)
+            {
+                <div class="row">
+                    <button class="check @(h.DoneToday ? "done" : "")" @onclick="() => ToggleHabit(h.Habit.Id)"
+                            aria-label="Toggle @h.Habit.Name">
+                        @(h.DoneToday ? "✓" : "")
+                    </button>
+                    <div class="grow">
+                        <div>@h.Habit.Icon @h.Habit.Name</div>
+                        <div class="muted small">@h.WeekCount/@h.Habit.TargetDaysPerWeek this week</div>
+                    </div>
+                    <span class="badge">🔥 @h.CurrentStreak</span>
+                </div>
+            }
+        </section>
+
+        <section class="card">
+            <h2>Needs attention</h2>
+            @if (Attention.Count == 0)
+            {
+                <p class="muted">Nothing pending. <a href="reminders">Add a reminder.</a></p>
+            }
+            @foreach (var r in Attention)
+            {
+                var overdue = r.DueAt < DateTime.Now;
+                <div class="row">
+                    <button class="check" @onclick="() => CompleteReminder(r.Id)" aria-label="Complete @r.Title"></button>
+                    <div class="grow">
+                        <div>@r.Title</div>
+                        <div class="small @(overdue ? "danger" : "muted")">
+                            @(overdue ? "Overdue · " : "")@r.DueAt.ToString("ddd, MMM d · h:mm tt")
+                        </div>
+                    </div>
+                </div>
+            }
+        </section>
+    </div>
+}
+
+@code {
+    private List<HabitView>? _habits;
+    private List<Reminder>? _reminders;
+
+    private int OverdueCount => _reminders?.Count(r => !r.IsCompleted && r.DueAt < DateTime.Now) ?? 0;
+
+    private List<Reminder> Attention => _reminders?
+        .Where(r => !r.IsCompleted)
+        .OrderBy(r => r.DueAt)
+        .Take(8)
+        .ToList() ?? new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        Notifier.ReminderDue += OnDue;
+        await Load();
+    }
+
+    private async Task Load()
+    {
+        _habits = await Habits.GetViewsAsync();
+        _reminders = await Reminders.GetAllAsync();
+    }
+
+    private void OnDue(Reminder reminder) => _ = InvokeAsync(async () =>
+    {
+        await Load();
+        StateHasChanged();
+    });
+
+    private async Task ToggleHabit(int id)
+    {
+        await Habits.ToggleAsync(id, HabitService.Today);
+        await Load();
+    }
+
+    private async Task CompleteReminder(int id)
+    {
+        await Reminders.CompleteAsync(id);
+        await Load();
+    }
+
+    public void Dispose() => Notifier.ReminderDue -= OnDue;
+}
